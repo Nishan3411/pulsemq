@@ -148,6 +148,7 @@ type group struct {
 
 	mu          sync.Mutex
 	closed      bool
+	closedAt    int // coordinator.closes right after closing
 	cfg         delivery.Config
 	members     map[string]*member
 	generation  uint32
@@ -459,6 +460,7 @@ func (g *group) rebalance() {
 		g.c.mu.Lock()
 		delete(g.c.groups, g.name)
 		g.c.closes++
+		g.closedAt = g.c.closes
 		g.c.mu.Unlock()
 	}
 	g.wakeAll()
@@ -504,6 +506,23 @@ func (g *group) persist(parts ...*groupPart) (func(context.Context) error, error
 		p.dirty = err != nil
 	}
 	return wait, err
+}
+
+// persistClosed records progress made after the group closed: a dead letter
+// that was being copied when the last consumer left. It gives up if another
+// group closed since, because this one may have been reopened in between; then
+// the record is dead-lettered a second time.
+func (g *group) persistClosed(p *groupPart) {
+	c := g.c
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !g.closed || c.groups[g.name] != nil || c.closes != g.closedAt {
+		return
+	}
+	if _, err := g.persist(p); err == nil {
+		c.closes++ // a join that already read the old position must read again
+		g.closedAt = c.closes
+	}
 }
 
 // settled runs after deliveries of p changed state: it completes a pending

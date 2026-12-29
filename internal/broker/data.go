@@ -245,6 +245,27 @@ func (b *Broker) fetchLocal(ctx context.Context, t *Topic, q *proto.Fetch) (*pro
 	defer r.Unsubscribe(ch)
 	timer := time.NewTimer(min(time.Duration(q.WaitMs)*time.Millisecond, 30*time.Second))
 	defer timer.Stop()
+	// A new leader learns what is committed only when the first record of its
+	// epoch is. Before that its high watermark may be far too low, and an empty
+	// answer would be wrong.
+	settled := time.NewTimer(electionPatience)
+	defer settled.Stop()
+	for {
+		lead, _, start := r.LeaderTerm()
+		if !lead {
+			return nil, errNotLeader()
+		}
+		if r.HW() > start {
+			break
+		}
+		select {
+		case <-ch:
+		case <-settled.C:
+			return nil, errNotReady("the partition leader is still starting")
+		case <-ctx.Done():
+			return nil, wireErr(ctx.Err())
+		}
+	}
 	for {
 		f := &proto.Fetched{Start: r.Log().Start(), Next: q.Offset}
 		if q.Offset < f.Start {

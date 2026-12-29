@@ -93,7 +93,7 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 	switch op {
 	case "cluster", "dlq.list":
 		required = roleClient
-	case "offset", "leader", "dlq.ensure", "leaders.balance.local":
+	case "offset", "leader", "topic.exists", "dlq.ensure", "leaders.balance.local":
 		required = rolePeer
 	}
 	if err := need(who, required); err != nil {
@@ -180,6 +180,14 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 
 	case "dlq.ensure":
 		return call(body, func(q *DLQInfo) (string, error) { return b.ensureDLQ(ctx, q.Topic, q.Group) })
+
+	case "topic.exists":
+		return call(body, func(name *string) (bool, error) {
+			if _, err := b.metaFSM.waitLeading(ctx); err != nil {
+				return false, err
+			}
+			return b.meta.topic(*name) != nil, nil
+		})
 
 	case "leader":
 		return call(body, func(q *offsetRequest) (int32, error) {

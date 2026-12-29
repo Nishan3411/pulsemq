@@ -84,7 +84,10 @@ func (p *groupPart) deadLetter(d delivery.Dead) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	p.win.DeadDone(d.Record.Offset, err == nil, time.Now())
-	if g.parts[p.tp] != p { // closed meanwhile; the next owner repeats the move
+	if g.parts[p.tp] != p { // the last member left meanwhile
+		if err == nil {
+			g.persistClosed(p)
+		}
 		return
 	}
 	if err == nil {

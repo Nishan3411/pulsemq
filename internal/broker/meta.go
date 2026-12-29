@@ -225,14 +225,31 @@ func (b *Broker) deleteTopic(ctx context.Context, name string) error {
 	return nil
 }
 
+// topicOrErr looks a topic up. "Does not exist" is a final answer to a client, so
+// it is given only by a controller that has applied all committed metadata; this
+// broker's own copy may be behind, for example right after a restart.
 func (b *Broker) topicOrErr(name string) (*Topic, error) {
 	if t := b.meta.topic(name); t != nil {
 		return t, nil
 	}
-	if b.metaFSM.r.LeaderID() == 0 {
-		return nil, errNotReady("the cluster has no controller yet")
+	ctx, cancel := context.WithTimeout(b.ctx, 2*electionPatience)
+	defer cancel()
+	var exists bool
+	if _, ok := b.metaFSM.leading(); ok {
+		exists = b.meta.topic(name) != nil
+	} else if err := b.adminCall(ctx, b.metaFSM.r.LeaderID, "topic.exists", name, &exists); err != nil {
+		return nil, errNotReady("cannot confirm whether topic %q exists: %v", name, err)
 	}
-	return nil, errUnknownTopic(name)
+	if !exists {
+		return nil, errUnknownTopic(name)
+	}
+	for ctx.Err() == nil {
+		if t := b.meta.topic(name); t != nil {
+			return t, nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil, errNotReady("this broker has not learned about topic %q yet", name)
 }
 
 func (t *Topic) check(p int32) error {
