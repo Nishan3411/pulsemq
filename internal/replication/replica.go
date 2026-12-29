@@ -269,7 +269,12 @@ type Appended struct {
 }
 
 // Append writes an encoded batch if this replica leads the partition.
-func (r *Replica) Append(raw []byte) (Appended, error) {
+func (r *Replica) Append(raw []byte) (Appended, error) { return r.AppendInTerm(raw, 0) }
+
+// AppendInTerm is Append, restricted to one leadership epoch unless term is 0.
+// A coordinator uses it so that state it built up under an earlier leadership
+// can never overwrite what a successor wrote in between.
+func (r *Replica) AppendInTerm(raw []byte, term uint32) (Appended, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
@@ -277,7 +282,7 @@ func (r *Replica) Append(raw []byte) (Appended, error) {
 		return Appended{}, ErrRemoved
 	case r.failed != nil:
 		return Appended{}, r.failed
-	case r.role != Leader || time.Now().Before(r.frozenUntil):
+	case r.role != Leader || (term != 0 && term != r.epoch) || time.Now().Before(r.frozenUntil):
 		return Appended{}, ErrNotLeader
 	}
 	res, err := r.log.Append(raw, r.epoch)

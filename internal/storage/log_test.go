@@ -110,6 +110,20 @@ func TestReadStopsAtLimit(t *testing.T) {
 	}
 }
 
+func TestSmallMaxBytesStillReturnsOneBatch(t *testing.T) {
+	l := open(t, t.TempDir(), 1<<20)
+	appendN(t, l, 30, 2, 1)
+	for off := int64(0); off < 60; off++ {
+		raw, err := l.Read(off, 1, l.End())
+		must(t, err)
+		b, err := record.Parse(raw)
+		must(t, err)
+		if b.BaseOffset > off || b.NextOffset() <= off || len(b.Raw) != len(raw) {
+			t.Fatalf("offset %d: got batch [%d,%d)", off, b.BaseOffset, b.NextOffset())
+		}
+	}
+}
+
 func TestLargeBatchBeyondMaxBytes(t *testing.T) {
 	l := open(t, t.TempDir(), 1<<30)
 	appendN(t, l, 3, 1, 1)

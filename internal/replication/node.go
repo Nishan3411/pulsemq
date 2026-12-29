@@ -516,3 +516,14 @@ func (n *Node) HandleTimeoutNow(g GroupID, epoch uint32) error {
 	}
 	return nil
 }
+
+// IDs lists the hosted partitions.
+func (n *Node) IDs() []GroupID {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	out := make([]GroupID, 0, len(n.replicas))
+	for id := range n.replicas {
+		out = append(out, id)
+	}
+	return out
+}

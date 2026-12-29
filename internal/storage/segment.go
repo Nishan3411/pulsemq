@@ -262,7 +262,7 @@ func (s *segment) read(off int64, maxBytes int, limit, interval int64) ([]byte, 
 			return nil, err
 		}
 		start, end, grow := -1, 0, want*2
-		for i := 0; i+record.HeaderSize <= len(buf) && end-start < maxBytes; {
+		for i := 0; i+record.HeaderSize <= len(buf) && (start < 0 || end-start < maxBytes); {
 			l, err := record.PeekLength(buf[i:])
 			if err != nil {
 				return nil, err
