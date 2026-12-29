@@ -82,3 +82,16 @@ func (l *Log) EndOffsetForEpoch(e uint32) (epoch uint32, end int64, ok bool) {
 	}
 	return l.epochs[i-1].Epoch, end, true
 }
+
+// EpochStarts counts the epochs that begin in [from, to). Each begins with one
+// control record, so this is also the number of control records in that range.
+func (l *Log) EpochStarts(from, to int64) (n int64) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, e := range l.epochs {
+		if e.Start >= from && e.Start < to {
+			n++
+		}
+	}
+	return n
+}

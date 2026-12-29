@@ -385,6 +385,7 @@ type Status struct {
 	End      int64        `json:"end"`
 	HW       int64        `json:"hw"`
 	DataEnd  int64        `json:"dataEnd"`
+	Records  int64        `json:"records"` // committed and retained, without control records
 	Bytes    int64        `json:"bytes"`
 	Segments int          `json:"segments"`
 	Peers    []PeerStatus `json:"peers,omitempty"`
@@ -396,6 +397,7 @@ func (r *Replica) Status() Status {
 	defer r.mu.Unlock()
 	s := Status{Role: r.role.String(), Leader: r.leader, Epoch: r.epoch, HW: r.hw,
 		Start: r.log.Start(), End: r.log.End(), DataEnd: r.log.DataEnd(), Bytes: r.log.Size(), Segments: r.log.Segments()}
+	s.Records = max(0, s.HW-s.Start-r.log.EpochStarts(s.Start, s.HW))
 	if r.failed != nil {
 		s.Error = r.failed.Error()
 	}

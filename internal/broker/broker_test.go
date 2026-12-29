@@ -28,13 +28,29 @@ func (w testLog) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+var (
+	portMu   sync.Mutex
+	nextPort = 7149
+)
+
+// freeAddr returns a free address in 7150-7169. The end-to-end tests use the
+// ports above. Going round the range keeps two callers from getting the same one.
 func freeAddr(t testing.TB) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	portMu.Lock()
+	defer portMu.Unlock()
+	for range 20 {
+		if nextPort++; nextPort > 7169 {
+			nextPort = 7150
+		}
+		addr := fmt.Sprintf("127.0.0.1:%d", nextPort)
+		if l, err := net.Listen("tcp", addr); err == nil {
+			l.Close()
+			return addr
+		}
 	}
-	defer l.Close()
-	return l.Addr().String()
+	t.Fatal("no free port in 7150-7169")
+	return ""
 }
 
 type cluster struct {
@@ -51,7 +67,7 @@ func start(t testing.TB, n int, tweak func(*broker.Config)) *cluster {
 		peers[int32(i)] = freeAddr(t)
 	}
 	for i := 1; i <= n; i++ {
-		cfg := broker.Config{ID: int32(i), Listen: peers[int32(i)], HTTP: "127.0.0.1:0", DataDir: t.TempDir(), Peers: peers,
+		cfg := broker.Config{ID: int32(i), Listen: peers[int32(i)], HTTP: freeAddr(t), DataDir: t.TempDir(), Peers: peers,
 			ElectionTimeout: 400 * time.Millisecond, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 		if testing.Verbose() {
 			cfg.Logger = slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -208,6 +224,10 @@ func TestProduceConsumeAcrossClusterSizes(t *testing.T) {
 				t.Fatalf("received %d distinct messages", len(got))
 			}
 			eventually(t, "lag 0", func() bool { g := groupOf(view(t, cl), "g"); return g != nil && g.Lag == 0 && g.InFlight == 0 })
+			// Control records take offsets but are not messages.
+			if n := topicOf(view(t, cl), "orders").Records; n != 1000 {
+				t.Errorf("the topic reports %d messages, want 1000", n)
+			}
 		})
 	}
 }

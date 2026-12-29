@@ -406,3 +406,12 @@ func TestAgainstModel(t *testing.T) {
 		}
 	}
 }
+
+func TestEpochStartsCountsControlRecords(t *testing.T) {
+	l := &Log{epochs: []epochStart{{1, 0}, {3, 10}, {4, 25}}}
+	for _, c := range []struct{ from, to, want int64 }{{0, 30, 3}, {1, 30, 2}, {10, 25, 1}, {26, 30, 0}, {0, 0, 0}} {
+		if got := l.EpochStarts(c.from, c.to); got != c.want {
+			t.Errorf("EpochStarts(%d, %d) = %d, want %d", c.from, c.to, got, c.want)
+		}
+	}
+}

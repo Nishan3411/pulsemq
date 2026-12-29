@@ -95,7 +95,7 @@ type TopicView struct {
 	RetentionBytes  int64           `json:"retentionBytes"`
 	SegmentBytes    int64           `json:"segmentBytes"`
 	Partitions      []PartitionView `json:"partitions"`
-	Records         int64           `json:"records"` // retained, control records included
+	Records         int64           `json:"records"` // committed and retained
 	Bytes           int64           `json:"bytes"`
 	InRate          rate            `json:"inRate"`
 	UnderReplicated int             `json:"underReplicated"`
@@ -118,6 +118,7 @@ type PartitionView struct {
 	End       int64         `json:"end"`
 	Bytes     int64         `json:"bytes"`
 	Segments  int           `json:"segments"`
+	Records   int64         `json:"records"`
 	Replicas  []ReplicaView `json:"replicas"`
 	dataEnd   int64
 }
@@ -359,7 +360,7 @@ func (b *Broker) merge(stats map[int32]*brokerStats) *ClusterView {
 				}
 			}
 			if lead != nil {
-				pv.Epoch, pv.Start, pv.HW, pv.End, pv.Bytes, pv.Segments = lead.Epoch, lead.Start, lead.HW, lead.End, lead.Bytes, lead.Segments
+				pv.Epoch, pv.Start, pv.HW, pv.End, pv.Bytes, pv.Segments, pv.Records = lead.Epoch, lead.Start, lead.HW, lead.End, lead.Bytes, lead.Segments, lead.Records
 				pv.dataEnd = min(lead.DataEnd, lead.HW)
 			} else {
 				tv.Offline++
@@ -384,7 +385,7 @@ func (b *Broker) merge(stats map[int32]*brokerStats) *ClusterView {
 			if behind {
 				tv.UnderReplicated++
 			}
-			tv.Records += pv.HW - pv.Start
+			tv.Records += pv.Records
 			tv.Bytes += pv.Bytes
 			tv.Partitions = append(tv.Partitions, pv)
 		}
