@@ -263,6 +263,7 @@ func (b *Broker) view(ctx context.Context) (*ClusterView, error) {
 	if ctx.Err() != nil {
 		return nil, wireErr(ctx.Err())
 	}
+	at := time.Now() // everything in the view is at least this recent
 	stats := map[int32]*brokerStats{b.cfg.ID: b.localStats()}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -286,6 +287,7 @@ func (b *Broker) view(ctx context.Context) (*ClusterView, error) {
 	}
 	wg.Wait()
 	v := b.merge(stats)
+	v.At = at.UnixMilli()
 	b.views.last, b.views.at = v, time.Now()
 	return v, nil
 }
