@@ -362,8 +362,9 @@ func (l *Log) SetSegmentBytes(n int64) {
 }
 
 // Sync flushes the active segment and returns the end offset that is now
-// durable. It does not block appends while the disk works.
-func (l *Log) Sync() (int64, error) {
+// durable. It does not block appends while the disk works. With full set the
+// data must survive power loss; otherwise see syncData.
+func (l *Log) Sync(full bool) (int64, error) {
 	l.mu.RLock()
 	if l.closed {
 		l.mu.RUnlock()
@@ -371,7 +372,7 @@ func (l *Log) Sync() (int64, error) {
 	}
 	s, end := l.active(), l.active().next
 	l.mu.RUnlock()
-	err := s.f.Sync()
+	err := syncData(s.f, full)
 	if errors.Is(err, os.ErrClosed) { // removed by a concurrent truncate or reset
 		return 0, nil
 	}

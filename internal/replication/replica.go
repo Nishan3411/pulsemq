@@ -224,7 +224,7 @@ func (r *Replica) afterLocalAppend() {
 func (r *Replica) syncLoop() {
 	defer close(r.syncDone)
 	for range r.syncCh {
-		end, err := r.log.Sync()
+		end, err := r.log.Sync(true)
 		r.mu.Lock()
 		if err != nil && !r.removed {
 			r.fail(fmt.Errorf("fsync: %w", err))
@@ -681,7 +681,7 @@ func (r *Replica) applyFetch(leader int32, sent FetchItem, res *FetchResult) (ne
 			err := r.log.AppendReplicated(res.Data)
 			if err == nil && r.node.cfg.Fsync == FsyncAlways {
 				// The next fetch reports this data as durable.
-				_, err = r.log.Sync()
+				_, err = r.log.Sync(true)
 			}
 			if err != nil {
 				r.fail(fmt.Errorf("append replicated data: %w", err))

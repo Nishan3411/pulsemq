@@ -284,7 +284,7 @@ func (n *Node) flushLoop() {
 			if !dirty {
 				continue
 			}
-			if _, err := r.log.Sync(); err != nil && !errors.Is(err, storage.ErrClosed) {
+			if _, err := r.log.Sync(false); err != nil && !errors.Is(err, storage.ErrClosed) {
 				r.mu.Lock()
 				r.fail(fmt.Errorf("fsync: %w", err))
 				r.mu.Unlock()
