@@ -167,3 +167,9 @@ func ReadResponse(r io.Reader) (corr uint32, code Code, payload []byte, err erro
 	}
 	return binary.BigEndian.Uint32(b[:4]), Code(binary.BigEndian.Uint16(b[4:6])), b[6:], nil
 }
+
+// SetFrameLength adjusts the length of a header built with an empty payload so
+// the payload can be written separately, without copying it.
+func SetFrameLength(hdr []byte, payload int) {
+	binary.BigEndian.PutUint32(hdr, uint32(6+payload))
+}
