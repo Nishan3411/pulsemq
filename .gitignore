@@ -1,0 +1,16 @@
+/bin/
+/data/
+/.pulsemq/
+node_modules/
+web/dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+/sdk/java/build/
+*.log
+!docs/**/*.log
+.env
+.DS_Store
+*.test
+*.prof
