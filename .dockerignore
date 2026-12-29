@@ -1,0 +1,10 @@
+*
+!go.mod
+!cmd
+!client
+!internal
+!web
+web/node_modules
+internal/webui/dist
+**/*_test.go
+**/.env*

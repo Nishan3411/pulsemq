@@ -1,0 +1,47 @@
+# NOT YET RUN: this machine had no Docker when the file was written.
+#
+# Three brokers with one volume each. Put the three tokens into .env first (see
+# .env.example), then: docker compose up --build -d
+# Dashboard: http://127.0.0.1:7160 (any broker shows the whole cluster).
+
+x-broker: &broker
+  build: .
+  image: pulsemq:0.1.0
+  restart: unless-stopped
+  stop_grace_period: 20s # hands leadership over before stopping
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  PULSEMQ_PEERS: 1=broker-1:7150,2=broker-2:7150,3=broker-3:7150
+  PULSEMQ_ADMIN_TOKEN: ${PULSEMQ_ADMIN_TOKEN:?set it in .env}
+  PULSEMQ_CLIENT_TOKEN: ${PULSEMQ_CLIENT_TOKEN:?set it in .env}
+  PULSEMQ_CLUSTER_TOKEN: ${PULSEMQ_CLUSTER_TOKEN:?set it in .env}
+  PULSEMQ_FSYNC: ${PULSEMQ_FSYNC:-interval}
+  PULSEMQ_RETENTION: ${PULSEMQ_RETENTION:-168h}
+  PULSEMQ_RETENTION_BYTES: ${PULSEMQ_RETENTION_BYTES:--1}
+  PULSEMQ_MAX_MESSAGE_BYTES: ${PULSEMQ_MAX_MESSAGE_BYTES:-1MB}
+  PULSEMQ_LOG_LEVEL: ${PULSEMQ_LOG_LEVEL:-info}
+
+services:
+  broker-1:
+    <<: *broker
+    environment: { <<: *environment, PULSEMQ_ID: 1, PULSEMQ_ADVERTISE: "broker-1:7150" }
+    volumes: ["data-1:/data"]
+    ports: ["127.0.0.1:7150:7150", "127.0.0.1:7160:7160"]
+  broker-2:
+    <<: *broker
+    environment: { <<: *environment, PULSEMQ_ID: 2, PULSEMQ_ADVERTISE: "broker-2:7150" }
+    volumes: ["data-2:/data"]
+    ports: ["127.0.0.1:7151:7150", "127.0.0.1:7161:7160"]
+  broker-3:
+    <<: *broker
+    environment: { <<: *environment, PULSEMQ_ID: 3, PULSEMQ_ADVERTISE: "broker-3:7150" }
+    volumes: ["data-3:/data"]
+    ports: ["127.0.0.1:7152:7150", "127.0.0.1:7162:7160"]
+
+volumes:
+  data-1:
+  data-2:
+  data-3:
