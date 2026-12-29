@@ -1,0 +1,13 @@
+{
+  "name": "pulsemq",
+  "version": "0.1.0",
+  "description": "Node.js client for the PulseMQ message queue",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
+  "files": ["src"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/client.test.js" }
+}
