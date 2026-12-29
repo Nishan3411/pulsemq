@@ -49,7 +49,7 @@ Use three brokers, or five to survive two failures. Two are worse than one: both
 | `never` | nothing lost | restored from the other replicas | whatever the OS had not written yet |
 
 Pick `always` if the brokers share a power supply and the data matters. On the test laptop it
-costs about 95% of the produce throughput (see the README). The process-kill column is covered by the
+costs about 97% of the produce throughput (see the README). The process-kill column is covered by the
 end-to-end tests; the power-cut columns follow from the design and were not tested with real power cuts.
 
 ## Containers
