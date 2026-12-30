@@ -176,7 +176,7 @@ func TestDivergedLeaderIsTruncated(t *testing.T) {
 	old := c.proc(lead)
 	for _, f := range c.procs {
 		if f != old {
-			c.signal(f, syscall.SIGSTOP)
+			c.freeze(f)
 		}
 	}
 	// The frozen followers cannot copy this record; acks=leader accepts the risk.

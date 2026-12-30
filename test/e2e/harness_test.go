@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -153,6 +154,17 @@ func (c *cluster) signal(p *proc, s syscall.Signal) {
 	if err := p.cmd.Process.Signal(s); err != nil {
 		c.t.Fatal(err)
 	}
+}
+
+// freeze stops a broker and returns once it no longer runs. SIGSTOP is delivered
+// asynchronously, so without the wait the broker could still copy a record.
+func (c *cluster) freeze(p *proc) {
+	c.t.Helper()
+	c.signal(p, syscall.SIGSTOP)
+	eventually(c.t, 5*time.Second, "a broker to freeze", func() bool {
+		state, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(p.cmd.Process.Pid)).Output()
+		return err == nil && strings.HasPrefix(strings.TrimSpace(string(state)), "T")
+	})
 }
 
 func (c *cluster) addrs() (out []string) {
