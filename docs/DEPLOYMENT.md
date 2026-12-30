@@ -4,8 +4,9 @@ PulseMQ is one static binary with the dashboard inside. A broker needs a data
 directory and two ports: the binary protocol (7150) and HTTP (7160).
 
 **Status of this guide.** The local run, settings through environment variables, backup,
-restore, disk replacement and rolling restart were carried out on macOS arm64. The container files and the
-nginx example have **not been built or run yet**, because the development machine had no Docker or nginx.
+restore, disk replacement and rolling restart were carried out on macOS arm64. The compose cluster was
+run on linux/arm64, including the loss and return of one broker. The nginx example has **not been run yet**, and
+neither has the image on linux/amd64.
 
 ## Local run
 
@@ -53,8 +54,6 @@ costs about 97% of the produce throughput (see the README). The process-kill col
 end-to-end tests; the power-cut columns follow from the design and were not tested with real power cuts.
 
 ## Containers
-
-Not yet built or tested.
 
 ```sh
 cp .env.example .env         # fill in the three tokens

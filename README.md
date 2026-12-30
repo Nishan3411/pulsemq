@@ -241,7 +241,8 @@ the same commands, but has not run yet because the repository has not been pushe
 ## Deployment
 
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers settings, containers, TLS, backup and restore, replacing a disk, upgrades, and what is
-still missing for real use. The `Dockerfile` and `docker-compose.yml` have **not been built or tested yet**.
+still missing for real use. The compose file was run on linux/arm64: with one of
+the three brokers killed, the others kept accepting messages, and every acknowledged message was consumed. linux/amd64 has not been tried.
 
 ## Project layout
 

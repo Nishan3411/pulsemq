@@ -1,4 +1,4 @@
-# NOT YET RUN: this machine had no Docker when the file was written.
+# Built and run once with Docker 29.5 on linux/arm64 (Colima), 30 December 2026.
 #
 # Three brokers with one volume each. Put the three tokens into .env first (see
 # .env.example), then: docker compose up --build -d
