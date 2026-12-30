@@ -572,10 +572,20 @@ func TestStateSurvivesRestart(t *testing.T) {
 		c.stop(0)
 		c.start(0)
 	}
-	v := view(t, c.client(""))
-	if topicOf(v, "t28") == nil || topicOf(v, "t29") != nil {
-		t.Fatal("topic catalogue was not restored")
+	// Clients must see the restored catalogue at once: the broker makes them wait
+	// until it has caught up instead of denying a topic that exists.
+	fresh := c.client("").NewProducer(client.ProducerConfig{})
+	defer fresh.Close()
+	_, err = fresh.SendSync(ctx, "t28", client.Record{Value: []byte("after restart")})
+	ok(t, err)
+	if _, err = fresh.SendSync(ctx, "t29", client.Record{Value: []byte("x")}); err == nil {
+		t.Fatal("a deleted topic came back")
 	}
+	// The overview is a summary and may lag behind until the metadata leader is elected.
+	eventually(t, "topic catalogue", func() bool {
+		v := view(t, c.client(""))
+		return topicOf(v, "t28") != nil && topicOf(v, "t29") == nil
+	})
 	eventually(t, "group state", func() bool { g := groupOf(view(t, cl), "g"); return g != nil && g.Lag == 61 })
 	g := groupOf(view(t, cl), "g")
 	if g.Config.MaxAttempts != 9 || g.Partitions[0].Committed != 6 { // offset 0 is the epoch record, offsets 1-5 are done
