@@ -200,16 +200,16 @@ range in brackets.
 
 | | `interval` (default), 1,000,000 records | `always`, 200,000 records |
 |---|---:|---:|
-| Produce, records/s | 1,207,959 (802,809 to 1,254,109) | 33,944 (31,771 to 37,009) |
-| Consume and acknowledge, records/s | 1,048,772 (890,614 to 1,568,185) | 235,347 (199,032 to 238,182) |
-| Publish to acknowledgement at 2,000/s, p50 / p99 | 0.56 ms / 26.2 ms | 90.7 ms / 136.5 ms |
-| Publish to delivery at 2,000/s, p50 / p99 | 0.68 ms / 28.3 ms | 108 ms / 169 ms |
+| Produce, records/s | 2,603,567 (2,565,696 to 2,616,968) | 44,292 (42,038 to 44,570) |
+| Consume and acknowledge, records/s | 3,339,611 (3,334,276 to 3,447,006) | 287,934 (281,127 to 292,003) |
+| Publish to acknowledgement at 2,000/s, p50 / p99 | 0.21 ms / 5.2 ms | 66.4 ms / 97.8 ms |
+| Publish to delivery at 2,000/s, p50 / p99 | 0.19 ms / 5.9 ms | 78.1 ms / 120.4 ms |
 
 How to read this:
 
-- Brokers, clients and other work shared one laptop, with a load average between 12 and 17. An earlier series at a load of
-  44 to 54 reached 669,366 to 882,439 records/s with `interval`.
-- Everything went over loopback, so no network is included. The runs are short: about a second for a million records.
+- Brokers and clients shared one laptop, on battery, with nothing else heavy running. With other work at a load average of
+  12 to 17, the same benchmark produced 802,809 to 1,254,109 records/s with `interval`.
+- Everything went over loopback, so no network is included. The runs are short: about 0.4 s for a million records.
 - `always` is slow because three brokers share one SSD and each acknowledgement waits for a full flush of its cache on a majority.
 - This is not a comparison with Kafka or any other broker. None was measured.
 
