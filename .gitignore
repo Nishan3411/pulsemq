@@ -3,6 +3,10 @@
 /.pulsemq/
 node_modules/
 web/dist/
+site/.next/
+site/out/
+site/next-env.d.ts
+*.tsbuildinfo
 .venv/
 __pycache__/
 *.pyc

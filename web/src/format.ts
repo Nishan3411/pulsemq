@@ -63,3 +63,12 @@ export function axis(max: number): number[] {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${full(n)} ${n === 1 ? one : many}`;
+
+/** "4 s ago", for times that are read at a glance. */
+export function ago(ms: number, now = Date.now()): string {
+  const d = Math.max(0, now - ms);
+  return d < 1500 ? 'just now' : `${duration(Math.floor(d / 1000) * 1000)} ago`;
+}
+
+/** Long random IDs, shortened in the middle: payment-e168…2dc1. */
+export const short = (id: string, keep = 22) => (id.length <= keep ? id : `${id.slice(0, keep - 5)}…${id.slice(-4)}`);

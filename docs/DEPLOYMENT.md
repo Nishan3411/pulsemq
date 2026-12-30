@@ -146,6 +146,13 @@ Clients keep running and retry on their own; the rolling-restart test does this 
 That test uses the same version on both sides. This is the first version, so an upgrade between two different
 versions has never been done.
 
+## The public site
+
+`site/` is separate from the broker and optional. `npm ci` in both `web` and `site`, then `npm run build` in `site`, writes static
+files to `site/out`, which any web server or static host can serve. For a path below the domain, such as GitHub Pages, set
+`SITE_BASE=/pulsemq` for the build. It has not been deployed so far. After a change that affects failover, run
+`python3 site/scripts/data.py` first, or the page shows old recordings.
+
 ## Before real use
 
 PulseMQ is a portfolio project and has not run in production. Before trusting it with data that matters:

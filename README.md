@@ -3,7 +3,7 @@
 A distributed message queue written from scratch in Go: a replicated log like Kafka's, with per-message retries and
 dead-letter queues like SQS's.
 
-![The dashboard while the shop example runs](docs/images/overview.png)
+![The dashboard with the shop example and a paused consumer in the playground](docs/images/overview.png)
 
 ## What it does, and why it is interesting
 
@@ -42,7 +42,7 @@ flowchart LR
   queues that can be inspected and sent back to only the group that failed.
 - **Two modes:** *ordered* keeps the order within a partition; *shared* is a work queue for any number of consumers.
 - **Clients:** Go, Python, Node.js and Java over a [documented binary protocol](docs/PROTOCOL.md), plus an HTTP/JSON API.
-- **Operations:** dashboard, command line, Prometheus metrics, a Grafana dashboard, a benchmark, access tokens with two roles.
+- **Operations:** dashboard with a playground, command line, Prometheus metrics, a Grafana dashboard, a benchmark, access tokens with two roles.
 
 ## Quick start
 
@@ -164,10 +164,24 @@ $ curl -X POST localhost:7160/api/topics/payments/messages -H 'Content-Type: app
 
 | | |
 |---|---|
-| ![A topic with its replicas, consumer progress and messages](docs/images/topic.png) | ![Dead letters with the reason for each](docs/images/dead-letters.png) |
+| ![The playground: a paused consumer, and a queue that grows](docs/images/playground.png) | ![Dead letters with the reason for each](docs/images/dead-letters.png) |
+| ![A topic with its partitions and the place of each group](docs/images/topic.png) | ![Lag of each group, with an outlook](docs/images/lag.png) |
 
-It shows what is under-replicated, how far each group is behind, and what is in the dead-letter queues, and it can create
-topics, publish, move positions and send dead letters back.
+Each partition is drawn as a belt, and lag as a distance on it. The thirteen pages show how far each group is behind and when it will be
+done, every message a group has in hand, who has handled a stored message, dead letters, replication, response times and settings. One can
+create topics, publish, move positions and send dead letters back.
+
+The **playground** publishes to a real topic and consumes from it. Pause a consumer, crash it, or send a message that always fails,
+and watch what the brokers do. It removes its topic afterwards. [docs/DESIGN.md](docs/DESIGN.md) explains the design.
+
+## Website
+
+`site/` is a separate static website: one message on its way through the cluster in 3D, a simulator, and recordings of what publishers
+noticed when a real broker was killed, frozen or stopped. It has not been deployed.
+
+```sh
+(cd web && npm ci) && cd site && npm ci && npm run build && npm run check
+```
 
 ## What is guaranteed
 
@@ -211,6 +225,8 @@ How to read this:
   12 to 17, the same benchmark produced 802,809 to 1,254,109 records/s with `interval`.
 - Everything went over loopback, so no network is included. The runs are short: about 0.4 s for a million records.
 - `always` is slow because three brokers share one SSD and each acknowledgement waits for a full flush of its cache on a majority.
+- The table was measured on commit `a94c65d`. The present version was compared with it in alternation, four runs each with `interval`,
+  and published as fast: a median of 2.59 against 2.53 million records/s.
 - This is not a comparison with Kafka or any other broker. None was measured.
 
 ## Tests
@@ -219,24 +235,27 @@ The end-to-end tests start separate broker processes and kill them. Their last r
 
 | Test | Result |
 |---|---|
-| One broker, 12 times SIGKILL while publishing | 2,550,810 acknowledged records, all present once and in order |
-| Three brokers, 8 times SIGKILL while publishing and consuming | 36,437 acknowledged records, all consumed; 3 repeated deliveries |
-| A follower returns after missing more than 20,000 records | caught up 410 ms after its start; the logs of all three brokers are byte-identical (57,403,899 bytes) |
+| One broker, 12 times SIGKILL while publishing | 1,036,354 acknowledged records, all present once and in order |
+| Three brokers, 8 times SIGKILL while publishing and consuming | 34,551 acknowledged records, all consumed; 3 repeated deliveries |
+| A follower returns after missing 64,550 records | caught up 409 ms after its start; the logs of all three brokers are byte-identical (9,083,536 bytes) |
 | A frozen leader wakes up with 5 records only it had | they are cut off, the logs agree again |
-| SIGKILL of a consumer holding 5 messages | redelivery began after 1.03 s, with a session timeout of 1 s |
+| A leader is frozen while another broker passes a message on to it | acknowledged by the new leader after 1.29 s, with an election timeout of 0.6 s |
+| SIGKILL of a consumer holding 5 messages | redelivery began after 1.04 s, with a session timeout of 1 s |
 | Stop and start of a cluster; rolling restart under load | state intact; no failed send |
 
-The same suite passes with brokers built with Go's race detector, which reported nothing.
+The same suite passes with brokers built with Go's race detector, which reported nothing. A test in `internal/broker` deletes topics
+and creates them again under the same name while groups read them; it found a bug that is now fixed (see the architecture document).
 
 ```sh
 make test        # vet, unit, simulation and in-process cluster tests, with the race detector
 make e2e         # real broker processes, killed and frozen
 make sdk-test    # Python, Node.js and Java against real brokers (PYTHON=python3.12 if python3 is older than 3.10)
 make web         # type-check, test and build the dashboard
+(cd web && npm run check)   # the dashboard in a browser, needs the running shop example
 ```
 
 The tests and the example use ports 7150 to 7199, so stop a running cluster first. The workflow in `.github/workflows/ci.yml` runs
-the same commands, but has not run yet because the repository has not been pushed.
+the same commands.
 
 ## Deployment
 
@@ -253,7 +272,9 @@ internal/storage    segments, index, recovery, retention
 internal/replication  elections, commit, catch-up, truncation
 internal/delivery   the in-flight window: retries, backoff, order
 internal/broker     server, coordinator, dead letters, HTTP API, metrics
-internal/webui      embedded dashboard build (source in web)
+internal/webui      embedded dashboard build
+web                 source of the dashboard
+site                public website
 sdk                 Python, Node.js and Java clients
 examples/ecommerce  the shop
 test/e2e            tests that kill real processes

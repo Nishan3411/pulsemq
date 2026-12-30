@@ -107,6 +107,15 @@ Clients need not know who leads what: a broker that receives a request for anoth
 costs a loopback or LAN round trip, and it keeps the client libraries small. During an election a request waits up
 to two seconds for the new leader before failing.
 
+**A leader that hangs.** A killed broker closes its connections, a frozen one does not. The broker that passed a request on
+therefore checks every 250 ms whether its target still leads. When another leader was seen twice in a row, it gives up with
+*timeout*, and the client tries again there.
+
+**Names and IDs.** A topic that is deleted and created again keeps its name but gets another ID. Brokers learn about both
+within milliseconds, but not at the same instant. When they pass on a read, a publish or the question who leads, they therefore
+name the ID. A broker that knows another topic of that name answers *not ready* instead of using the wrong one. Creating a topic
+returns once every reachable broker knows it.
+
 Errors say what is known. *Not leader* and *not ready* mean that nothing was written. *Timeout* means that nobody
 knows. All three can be retried, and that is safe because of **producer sequences**: each producer has a random
 64-bit ID and numbers its batches. The leader remembers the last 64 numbers of each producer per partition and answers a
@@ -165,15 +174,32 @@ slower than the acknowledgement timeout, or when the coordinator fails over with
 | Storage | cuts the last batch at every seventh byte, flips bits, compares random operations with a model, fuzzes the parser |
 | Replication | whole clusters in one process on a simulated network that loses and delays messages, with brokers isolated and restarted; acknowledged records must never be lost or moved, and no epoch may have two leaders |
 | Delivery | 200 random schedules of the window against its invariants |
-| Broker | real sockets in one process: retries, rebalancing, failover, restarts, authentication |
+| Broker | real sockets in one process: retries, rebalancing, failover, restarts, authentication, topics created again under an old name |
 | End to end | separate processes, killed with SIGKILL and frozen with SIGSTOP; also with race-detecting brokers |
 | Clients | each language against a real three-broker cluster, including a broker kill |
 
 Bugs these tests found, all fixed: a leader that heard of a higher epoch and then took itself for a second
 leader; a new leader that answered reads before it knew what was committed; a restarted broker that called a topic
-unknown before it had read its own metadata; a dead letter copied twice when the last consumer left at the wrong moment.
+unknown before it had read its own metadata; a dead letter copied twice when the last consumer left at the wrong moment;
+publishers that waited for a frozen broker long after another one had taken over; and a group that read messages of a deleted topic
+after it was created again under the same name, and then skipped as many new ones. The last one turned up
+while a failed browser check of the dashboard was being traced; `TestRecreatedTopicIsANewTopic` now provokes it.
 
-## 8. Known weak spots
+## 8. What the dashboard reads
+
+All of it is available over HTTP with the client token; `internal/broker/http.go` lists every route.
+
+| Request | Answer |
+|---|---|
+| `GET /api/cluster` | topics, replicas, groups, five minutes of history; at most a second old |
+| `GET /api/brokers` | settings, response times, counters and recent producers of every broker |
+| `GET /api/topics/{topic}/partitions/{partition}` | each copy with its segments and epochs |
+| `GET /api/groups/{group}/window?topic=&partition=` | what the group has in hand: state, attempts, deadline, last reason |
+| `GET /api/topics/{topic}/messages?partition=&time=` | messages stored from a point in time on |
+
+Producers are not registered anywhere. Each broker remembers in memory who published through it, and forgets it on a restart.
+
+## 9. Known weak spots
 
 - One goroutine set, one log and one election timer per partition replica. Thousands of partitions per broker were
   not tried.

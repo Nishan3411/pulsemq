@@ -1,115 +1,55 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { Sample } from './api.ts';
-import { axis, clock, count, full } from './format.ts';
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { axis, clock, count, rate } from './format.ts';
+import { useWidth } from './ui.tsx';
 
-export interface Series { key: 'in' | 'acked' | 'failed'; name: string; slot: 1 | 2 | 3 }
+export interface Series { name: string; tone: 'msg' | 'ink' | 'retry' | 'dead'; dash?: boolean; values: Map<number, number> }
 
-const height = 200;
-const pad = { top: 12, right: 12, bottom: 26, left: 48 };
+const pad = { top: 14, right: 8, bottom: 26, left: 44 };
 
-/** Per-second lines over the last five minutes, with a crosshair readout and a table view. */
-export function RateChart({ title, unit, series, samples, now }: { title: string; unit: string; series: Series[]; samples: Sample[]; now: number }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(600);
+/** Lines per second over the last minutes, with a crosshair, keyboard reading and a table. */
+export function TimeChart({ title, note, series, end, span = 300, height = 190, format = rate, unit }: {
+  title: string; note?: ReactNode; series: Series[]; end: number; span?: number; height?: number; format?: (n: number) => string; unit: string;
+}) {
+  const [box, w0] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const [table, setTable] = useState(false);
-  useEffect(() => {
-    if (!box.current) return;
-    const watch = new ResizeObserver(([e]) => e && setWidth(Math.max(240, e.contentRect.width)));
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, [table]);
-
-  const span = 300;
-  const last = Math.floor(now / 1000) - 1; // the current second is incomplete
-  const bySecond = new Map(samples.map((s) => [s.t, s]));
-  const from = last - span + 1;
-  const value = (t: number, key: Series['key']) => bySecond.get(t)?.[key] ?? 0;
-  // Nothing is drawn for the time before the first sample: no data is not zero.
-  const first = Math.max(from, Math.min(last, samples[0]?.t ?? last));
-  const seconds = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const ticks = axis(Math.max(0, ...seconds.flatMap((t) => series.map((s) => value(t, s.key)))));
-  const max = ticks[2]!;
-  const w = width - pad.left - pad.right;
-  const h = height - pad.top - pad.bottom;
-  const x = (t: number) => pad.left + ((t - from) / (span - 1)) * w;
-  const y = (v: number) => pad.top + h - (v / max) * h;
-  const t = hover === null ? null : last - Math.min(hover, last - first); // counted from the right, so the readout stays under the pointer
-
-  const clamp = (ago: number) => Math.min(last - first, Math.max(0, ago));
-  const move = (e: PointerEvent<SVGSVGElement>) => {
-    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
-    setHover(clamp(span - 1 - Math.round(((px - pad.left) / w) * (span - 1))));
+  const width = Math.max(240, w0), from = end - span + 1, w = width - pad.left - pad.right, h = height - pad.top - pad.bottom;
+  const seen = series.flatMap((s) => [...s.values].filter(([t]) => t >= from && t <= end));
+  const ticks = axis(Math.max(0, ...seen.map(([, v]) => v))), max = ticks[2]!;
+  const x = (t: number) => pad.left + ((t - from) / (span - 1)) * w, y = (v: number) => pad.top + h - (v / max) * h;
+  const line = (s: Series) => { // no data is not zero: the line breaks there
+    let d = '', open = false, last = -9;
+    for (const [t, v] of [...s.values].sort((a, b) => a[0] - b[0])) {
+      if (t < from || t > end) continue;
+      if (t - last > 6) open = false;
+      d += `${open ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)}`;
+      open = true;
+      last = t;
+    }
+    return d;
   };
+  const near = (s: Series, t: number) => { for (let k = 0; k < 6; k++) for (const u of [t - k, t + k]) if (s.values.has(u)) return s.values.get(u)!; return null; };
+  const move = (e: PointerEvent) => { const r = e.currentTarget.getBoundingClientRect(); setHover(Math.round(from + ((e.clientX - r.left - pad.left) / w) * (span - 1))); };
   const keys = (e: KeyboardEvent) => {
-    const step = { ArrowLeft: 5, ArrowRight: -5 }[e.key];
-    if (step === undefined) return;
-    e.preventDefault();
-    setHover((c) => clamp((c ?? 0) + step));
+    const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+    if (step) { e.preventDefault(); setHover((t) => Math.min(end, Math.max(from, (t ?? end) + step))); }
   };
-
+  const at = hover === null ? null : Math.min(end, Math.max(from, hover));
+  const minutes = Array.from({ length: Math.floor(span / 60) + 1 }, (_, i) => i).filter((m) => width > 420 || m % 2 === 0 || span <= 120);
   return (
     <figure className="chart">
       <figcaption>
-        <h2>{title}</h2>
-        {series.length > 1 && (
-          <ul className="legend">
-            {series.map((s) => <li key={s.key}><i className={`key s${s.slot}`} />{s.name}</li>)}
-          </ul>
-        )}
-        <button type="button" className="quiet small" aria-pressed={table} onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show table'}</button>
+        <h3>{title}</h3>{note && <p>{note}</p>}
+        <ul className="legend">{series.map((s) => <li key={s.name}><svg width="18" height="8" aria-hidden="true"><path className={`line ${s.tone}`} d="M1 4h16" strokeDasharray={s.dash ? '4 3' : undefined} /></svg>{s.name}<output>{at === null ? '' : (() => { const v = near(s, at); return v === null ? 'no data' : format(v); })()}</output></li>)}{at !== null && <li className="when">{clock(at * 1000)}</li>}</ul>
       </figcaption>
-      {table ? (
-        <div className="scroll chart-table" role="region" aria-label={title} tabIndex={0}>
-          <table>
-            <thead><tr><th scope="col">Time (10 s average)</th>{series.map((s) => <th key={s.key} scope="col" className="num">{s.name}, {unit}</th>)}</tr></thead>
-            <tbody>
-              {Array.from({ length: span / 10 }, (_, i) => last - i * 10).filter((end) => end - 9 >= first).map((end) => (
-                <tr key={end}>
-                  <td>{clock(end * 1000)}</td>
-                  {series.map((s) => <td key={s.key} className="num">{full(Math.round(Array.from({ length: 10 }, (_, k) => value(end - k, s.key)).reduce((a, b) => a + b) / 10))}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div ref={box} className="plot">
-          <svg width={width} height={height} role="img" tabIndex={0}
-            aria-label={`${title}. Latest: ${series.map((s) => `${s.name} ${full(value(last, s.key))} ${unit}`).join(', ')}. Use the arrow keys to read earlier values.`}
-            onPointerMove={move} onPointerLeave={() => setHover(null)} onKeyDown={keys} onBlur={() => setHover(null)}>
-            {ticks.map((v) => (
-              <g key={v}>
-                <line x1={pad.left} x2={width - pad.right} y1={y(v)} y2={y(v)} className={v === 0 ? 'base' : 'grid'} />
-                <text x={pad.left - 8} y={y(v)} dy="0.32em" textAnchor="end">{count(v)}</text>
-              </g>
-            ))}
-            {(width < 420 ? [300, 180, 60, 0] : [300, 240, 180, 120, 60, 0]).map((ago) => (
-              <text key={ago} x={x(last - Math.min(ago, span - 1))} y={height - 6} textAnchor={ago === 300 ? 'start' : ago === 0 ? 'end' : 'middle'}>
-                {ago === 0 ? 'now' : `${ago / 60} min ago`.replace(width < 520 ? ' ago' : '\0', '')}
-              </text>
-            ))}
-            {series.map((s) => (
-              <g key={s.key} className={`line s${s.slot}`}>
-                {series.length === 1 && <path className="area" d={`M${x(first)},${y(0)}${seconds.map((k) => `L${x(k).toFixed(1)},${y(value(k, s.key)).toFixed(1)}`).join('')}L${x(last)},${y(0)}Z`} />}
-                <polyline points={seconds.map((k) => `${x(k).toFixed(1)},${y(value(k, s.key)).toFixed(1)}`).join(' ')} />
-              </g>
-            ))}
-            {t !== null && (
-              <g>
-                <line x1={x(t)} x2={x(t)} y1={pad.top} y2={pad.top + h} className="cross" />
-                {series.map((s) => <circle key={s.key} cx={x(t)} cy={y(value(t, s.key))} r="4.5" className={`dot s${s.slot}`} />)}
-              </g>
-            )}
-          </svg>
-          {t !== null && (
-            <div className="tip" role="status" style={x(t) > width / 2 ? { right: width - x(t) + 10 } : { left: x(t) + 10 }}>
-              <span className="tip-time">{clock(t * 1000)}</span>
-              {series.map((s) => <span key={s.key}><i className={`key s${s.slot}`} /><b>{full(value(t, s.key))}</b> {s.name.toLowerCase()}</span>)}
-            </div>
-          )}
-        </div>
-      )}
+      <div ref={box}>
+        <svg width={width} height={height} role="group" tabIndex={0} aria-label={`${title}. Use the left and right arrow keys to read values.`} onPointerMove={move} onPointerLeave={() => setHover(null)} onKeyDown={keys} onBlur={() => setHover(null)}>
+          {ticks.map((t) => <g key={t}><path className="grid" d={`M${pad.left} ${y(t)}H${width - pad.right}`} /><text x={pad.left - 8} y={y(t) + 4} textAnchor="end">{format === rate ? count(t) : format(t)}</text></g>)}
+          {minutes.map((m) => <text key={m} x={x(end - m * 60)} y={height - 6} textAnchor={m === 0 ? 'end' : 'middle'}>{m === 0 ? 'now' : `−${m} min`}</text>)}
+          {series.map((s) => <path key={s.name} className={`line ${s.tone}`} d={line(s)} strokeDasharray={s.dash ? '4 3' : undefined} />)}
+          {at !== null && <path className="cross" d={`M${x(at)} ${pad.top}V${pad.top + h}`} />}
+        </svg>
+      </div>
+      <details><summary>Show as a table</summary><div className="scroll" tabIndex={0} role="region" aria-label={`${title}, table`}><table><thead><tr><th scope="col">Time</th>{series.map((s) => <th key={s.name} scope="col" className="num">{s.name} ({unit})</th>)}</tr></thead><tbody>{Array.from({ length: Math.floor(span / 15) }, (_, i) => end - i * 15).map((t) => <tr key={t}><th scope="row">{clock(t * 1000)}</th>{series.map((s) => { const v = near(s, t); return <td key={s.name} className="num">{v === null ? '–' : format(v)}</td>; })}</tr>)}</tbody></table></div></details>
     </figure>
   );
 }

@@ -6,16 +6,19 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/format.test.ts",
+    "test": "node --test src/*.test.ts",
+    "check": "node scripts/check.mjs",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "6.0.1",
-    "@fontsource/ibm-plex-sans": "6.0.1",
+    "@fontsource-variable/geist-mono": "6.0.1",
+    "@fontsource-variable/space-grotesk": "6.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",

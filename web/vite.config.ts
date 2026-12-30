@@ -11,7 +11,7 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
-    port: 7199,
-    proxy: { '/api': { target: 'http://127.0.0.1:7160', changeOrigin: true } },
+    port: Number(process.env.PORT ?? 7199),
+    proxy: { '/api': { target: process.env.API ?? 'http://127.0.0.1:7160', changeOrigin: true } },
   },
 });

@@ -39,6 +39,33 @@ export interface DeadLetter {
   offset: number; sourcePartition: number; sourceOffset: number; attempts: number; reason: string;
   failedAt: number; redriven: number; message: Message;
 }
+/** GET /api/brokers, see internal/broker/detail.go. */
+export interface BrokerConfig {
+  listen: string; advertise: string; http: string; dataDir: string; fsync: string; fsyncEveryMs: number; electionTimeoutMs: number;
+  defaultPartitions: number; defaultReplicationFactor: number; retentionMs: number; retentionBytes: number; segmentBytes: number; retentionEveryMs: number;
+  maxMessageBytes: number; maxRequestBytes: number; maxConnections: number; snapshotEvery: number; auth: boolean; clusterAuth: boolean;
+}
+export interface RequestStat { api: string; count: number; errors: number; sumMs: number; counts: number[] }
+export interface GroupCounters { name: string; delivered: number; acked: number; nacked: number; timeouts: number; stale: number; deadLettered: number; expired: number; sessionsLost: number }
+export interface Producer {
+  id: string; via: 'tcp' | 'http'; addr: string; topics: Record<string, number>; messages: number; requests: number; failed: number; quorum: number;
+  first: number; last: number; error?: string;
+}
+export interface BrokerDetail {
+  id: number; up: boolean; go?: string; config?: BrokerConfig; counters?: Record<string, number>; bounds?: number[];
+  requests?: RequestStat[]; groups?: GroupCounters[]; producers?: Producer[];
+}
+export interface Segment { base: number; next: number; bytes: number; lastTimestamp?: number; indexEntries: number; active: boolean }
+export interface ReplicaDetail {
+  broker: number; role: string; epoch: number; start: number; hw: number; end: number; error?: string;
+  segments: Segment[] | null; epochs: { epoch: number; start: number }[] | null;
+}
+export type ItemState = 'ready' | 'in-flight' | 'retrying' | 'dead' | 'done';
+export interface WindowItem { offset: number; state: ItemState; failures?: number; member?: string; until?: number; reason?: string; key: string | null; keyBase64?: boolean; size?: number }
+export interface WindowView {
+  active: boolean; owner?: string; committed: number; next: number; total: number; items: WindowItem[];
+  config: Group['config']; counts: Partial<Record<ItemState, number>>; now: number;
+}
 export interface Session { authRequired: boolean; role: 'none' | 'client' | 'admin' | 'peer'; broker: number }
 
 export class ApiError extends Error {
