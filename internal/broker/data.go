@@ -92,7 +92,7 @@ func (b *Broker) checkRecords(recs []record.Record) error {
 // produce validates a client batch, splits it by partition and stores each part
 // on that partition's leader.
 func (b *Broker) produce(ctx context.Context, q *proto.Produce, fwd bool) ([]proto.Placement, error) {
-	t, err := b.topicOrErr(q.Topic)
+	t, err := b.topicByID(q.Topic, q.TopicID)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,9 @@ func (b *Broker) store(ctx context.Context, t *Topic, q *proto.Produce, fwd bool
 // storePartition appends to one partition and returns the first offset.
 func (b *Broker) storePartition(ctx context.Context, t *Topic, q *proto.Produce, fwd bool) (int64, error) {
 	base := int64(-1)
-	raw, err := b.route(ctx, b.leaderOf(ctx, t, q.Partition), fwd, wire.APIProduce, q.Encode, func() ([]byte, error) {
+	exact := *q
+	exact.TopicID = t.ID
+	raw, err := b.route(ctx, b.leaderOf(ctx, t, q.Partition), fwd, wire.APIProduce, exact.Encode, func() ([]byte, error) {
 		r := b.replica(t, q.Partition)
 		if r == nil {
 			return nil, errNotReady("partition is not open yet")
@@ -216,7 +218,7 @@ func (b *Broker) storePartition(ctx context.Context, t *Topic, q *proto.Produce,
 // if there are none yet. If Offset precedes the retained log, nothing is
 // returned and Next points at the first retained offset.
 func (b *Broker) fetch(ctx context.Context, q *proto.Fetch, fwd bool) (*proto.Fetched, error) {
-	t, err := b.topicOrErr(q.Topic)
+	t, err := b.topicByID(q.Topic, q.TopicID)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +226,9 @@ func (b *Broker) fetch(ctx context.Context, q *proto.Fetch, fwd bool) (*proto.Fe
 		return nil, err
 	}
 	var res *proto.Fetched
-	raw, err := b.route(ctx, b.leaderOf(ctx, t, q.Partition), fwd, wire.APIFetch, q.Encode, func() ([]byte, error) {
+	exact := *q
+	exact.TopicID = t.ID
+	raw, err := b.route(ctx, b.leaderOf(ctx, t, q.Partition), fwd, wire.APIFetch, exact.Encode, func() ([]byte, error) {
 		res, err = b.fetchLocal(ctx, t, q)
 		return nil, err
 	})
@@ -323,7 +327,37 @@ func (b *Broker) doCreateTopic(ctx context.Context, q *proto.CreateTopic, fwd bo
 		return err
 	}
 	b.waitLeaders(ctx, q.Name)
+	b.waitKnown(ctx, q.Name)
 	return nil
+}
+
+// waitKnown gives the other brokers a moment to learn about a new topic. If its
+// name was used before, one that has not would still take a message for the old
+// topic. A broker that is down does not hold this up, one that hangs does so for
+// a second.
+func (b *Broker) waitKnown(ctx context.Context, name string) {
+	t := b.meta.topic(name)
+	if t == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, id := range b.brokerIDs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for known := false; !known && ctx.Err() == nil; {
+				if err := b.adminCall(ctx, fixed(id), "topic.known", offsetRequest{Topic: name, TopicID: t.ID}, &known); err != nil {
+					return
+				}
+				if !known {
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // waitLeaders gives a new topic a moment to elect its leaders, so the first

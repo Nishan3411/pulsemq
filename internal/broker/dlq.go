@@ -175,7 +175,7 @@ func (q *dlqQueue) refresh(ctx context.Context) error {
 		q.loaded = true
 	}
 	for {
-		f, err := q.c.b.fetch(ctx, &proto.Fetch{Topic: q.topic.Name, Partition: 0, Offset: q.scanned, MaxBytes: maxFetchBytes}, false)
+		f, err := q.c.b.fetch(ctx, &proto.Fetch{Topic: q.topic.Name, Partition: 0, Offset: q.scanned, MaxBytes: maxFetchBytes, TopicID: q.topic.ID}, false)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (q *dlqQueue) count(ctx context.Context) (int, error) {
 }
 
 func (q *dlqQueue) read(ctx context.Context, off int64) (*record.Record, error) {
-	f, err := q.c.b.fetch(ctx, &proto.Fetch{Topic: q.topic.Name, Partition: 0, Offset: off, MaxBytes: 1}, false)
+	f, err := q.c.b.fetch(ctx, &proto.Fetch{Topic: q.topic.Name, Partition: 0, Offset: off, MaxBytes: 1, TopicID: q.topic.ID}, false)
 	if err != nil {
 		return nil, err
 	}

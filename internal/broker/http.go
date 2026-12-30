@@ -168,6 +168,24 @@ func (b *Broker) httpHandler() http.Handler {
 		return map[string]any{"authRequired": b.cfg.authEnabled(), "role": b.httpRole(r).String(), "broker": b.cfg.ID}, nil
 	})
 	api("GET /api/cluster", roleClient, func(r *http.Request, _ []byte) (any, error) { return b.view(r.Context()) })
+	api("GET /api/brokers", roleClient, func(r *http.Request, _ []byte) (any, error) {
+		return map[string]any{"brokers": b.details(r.Context())}, nil
+	})
+	api("GET /api/topics/{topic}/partitions/{partition}", roleClient, func(r *http.Request, _ []byte) (any, error) {
+		p, err := partitionParam(r.PathValue("partition"))
+		if err != nil {
+			return nil, err
+		}
+		return b.partitionDetail(r.Context(), proto.TopicPartition{Topic: r.PathValue("topic"), Partition: p})
+	})
+	api("GET /api/groups/{group}/window", roleClient, admin("group.window", roleClient, func(r *http.Request, _ []byte) (any, error) {
+		p, err := partitionParam(r.URL.Query().Get("partition"))
+		if err != nil {
+			return nil, err
+		}
+		limit, err := intParam(r, "limit", 200)
+		return windowRequest{Group: r.PathValue("group"), Topic: r.URL.Query().Get("topic"), Partition: p, Limit: int(limit)}, err
+	}))
 	api("POST /api/topics", roleAdmin, func(r *http.Request, body []byte) (any, error) {
 		var q struct {
 			Name              string `json:"name"`
@@ -218,6 +236,8 @@ func (b *Broker) httpHandler() http.Handler {
 			p.Records = append(p.Records, rec)
 		}
 		ps, err := b.produce(r.Context(), p, false)
+		host, _, _ := net.SplitHostPort(r.RemoteAddr) // every request may come from another port
+		b.noteProducer("http", host, p, err)
 		if err != nil {
 			return nil, err
 		}
@@ -245,13 +265,24 @@ func (b *Broker) httpHandler() http.Handler {
 			return nil, err
 		}
 		limit = min(max(limit, 1), 500)
-		q := &proto.Fetch{Topic: r.PathValue("topic"), Partition: int32(part), Offset: off, MaxBytes: 1 << 20}
+		t, err := b.topicOrErr(r.PathValue("topic"))
+		if err != nil {
+			return nil, err
+		}
+		q := &proto.Fetch{Topic: t.Name, Partition: int32(part), Offset: off, MaxBytes: 1 << 20, TopicID: t.ID}
 		if r.URL.Query().Get("tail") == "true" { // the last records of the partition
-			end, err := b.resolveOffset(r.Context(), proto.TopicPartition{Topic: q.Topic, Partition: q.Partition}, "latest", 0)
+			end, err := b.resolveOffset(r.Context(), t, q.Partition, "latest", 0)
 			if err != nil {
 				return nil, err
 			}
 			q.Offset = max(0, end-limit)
+		}
+		if at, err := intParam(r, "time", 0); err != nil {
+			return nil, err
+		} else if at > 0 { // the first record stored at that time or later
+			if q.Offset, err = b.resolveOffset(r.Context(), t, q.Partition, "time", at); err != nil {
+				return nil, err
+			}
 		}
 		msgs := []MessageJSON{}
 		var f *proto.Fetched

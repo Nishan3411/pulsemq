@@ -454,7 +454,7 @@ func (b *Broker) remoteLeader(ctx context.Context, t *Topic, p int32) int32 {
 	defer cancel()
 	for _, id := range t.Assignments[p] {
 		var leader int32
-		if err := b.adminCall(ctx, fixed(id), "leader", offsetRequest{Topic: t.Name, Partition: p}, &leader); err != nil || leader == 0 {
+		if err := b.adminCall(ctx, fixed(id), "leader", offsetRequest{Topic: t.Name, Partition: p, TopicID: t.ID}, &leader); err != nil || leader == 0 {
 			continue
 		}
 		b.leaders.mu.Lock()

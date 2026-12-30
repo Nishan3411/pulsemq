@@ -176,6 +176,43 @@ func (b *Broker) route(ctx context.Context, leaderOf func() int32, forwarded boo
 		return nil, err // nothing was sent
 	}
 	b.metrics.forwarded.Add(1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer whenReplaced(leader, leaderOf, cancel)()
 	out, err := c.Call(ctx, api, wire.FlagForwarded, payload())
 	return out, unknownOutcome(err)
+}
+
+// relayPatience is how long a relayed request may take before the relay starts
+// to look whether its leader is still the leader, and how often it looks.
+const relayPatience = 250 * time.Millisecond
+
+// whenReplaced calls cancel once another broker leads. A frozen broker keeps its
+// connections open and says nothing, so without this a relayed request would
+// wait for it although the others have long elected a new leader. Two looks in a
+// row must agree, which leaves a leader that hands over properly the time to
+// answer for itself. The returned function ends the watch.
+func whenReplaced(leader int32, leaderOf func() int32, cancel func()) (stop func()) {
+	done := make(chan struct{})
+	seen := 0
+	var look func()
+	look = func() {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		if now := leaderOf(); now != 0 && now != leader {
+			seen++
+		} else {
+			seen = 0
+		}
+		if seen == 2 {
+			cancel()
+			return
+		}
+		time.AfterFunc(relayPatience, look)
+	}
+	first := time.AfterFunc(relayPatience, look) // most requests are over before this fires
+	return func() { first.Stop(); close(done) }
 }

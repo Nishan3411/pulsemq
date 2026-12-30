@@ -67,6 +67,7 @@ type offsetRequest struct {
 	Partition int32  `json:"partition"`
 	At        string `json:"at"`
 	Value     int64  `json:"value"`
+	TopicID   uint64 `json:"topicId,omitempty"` // which topic of that name is meant
 }
 
 func call[Q, R any](body []byte, fn func(*Q) (R, error)) ([]byte, error) {
@@ -91,9 +92,9 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 	}
 	required := roleAdmin
 	switch op {
-	case "cluster", "dlq.list":
+	case "cluster", "dlq.list", "group.window":
 		required = roleClient
-	case "offset", "leader", "topic.exists", "dlq.ensure", "leaders.balance.local":
+	case "offset", "leader", "topic.exists", "topic.known", "dlq.ensure", "leaders.balance.local", "broker.detail", "partition.replica":
 		required = rolePeer
 	}
 	if err := need(who, required); err != nil {
@@ -106,6 +107,23 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 			return nil, err
 		}
 		return json.Marshal(v)
+
+	case "broker.detail":
+		return json.Marshal(b.detail())
+
+	case "partition.replica":
+		return call(body, func(q *offsetRequest) (*ReplicaDetail, error) { return b.replicaDetail(q) })
+
+	case "group.window":
+		return call(body, func(q *windowRequest) (json.RawMessage, error) {
+			if err := checkName("group", q.Group); err != nil {
+				return nil, err
+			}
+			return onGroup(q.Group, func(c *coordinator) ([]byte, error) {
+				v, err := c.window(ctx, q)
+				return rawJSON(v, err)
+			})
+		})
 
 	case "group.reset":
 		return call(body, func(q *ResetRequest) (json.RawMessage, error) {
@@ -189,9 +207,16 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 			return b.meta.topic(*name) != nil, nil
 		})
 
+	case "topic.known":
+		return call(body, func(q *offsetRequest) (bool, error) {
+			// A newer topic of that name will do as well: it was deleted meanwhile.
+			t := b.meta.topic(q.Topic)
+			return t != nil && t.ID >= q.TopicID, nil
+		})
+
 	case "leader":
 		return call(body, func(q *offsetRequest) (int32, error) {
-			t, err := b.topicOrErr(q.Topic)
+			t, err := b.topicByID(q.Topic, q.TopicID)
 			if err != nil {
 				return 0, err
 			}
@@ -203,7 +228,7 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 
 	case "offset":
 		return call(body, func(q *offsetRequest) (int64, error) {
-			t, err := b.topicOrErr(q.Topic)
+			t, err := b.topicByID(q.Topic, q.TopicID)
 			if err != nil {
 				return 0, err
 			}
@@ -241,16 +266,12 @@ func (b *Broker) admin(ctx context.Context, who role, op string, body []byte, fw
 }
 
 // resolveOffset turns a symbolic position into an offset on the partition leader.
-func (b *Broker) resolveOffset(ctx context.Context, tp proto.TopicPartition, at string, value int64) (int64, error) {
-	t, err := b.topicOrErr(tp.Topic)
-	if err != nil {
-		return 0, err
-	}
-	if err := t.check(tp.Partition); err != nil {
+func (b *Broker) resolveOffset(ctx context.Context, t *Topic, p int32, at string, value int64) (int64, error) {
+	if err := t.check(p); err != nil {
 		return 0, err
 	}
 	var off int64
-	err = b.adminCall(ctx, b.leaderOf(ctx, t, tp.Partition), "offset", offsetRequest{tp.Topic, tp.Partition, at, value}, &off)
+	err := b.adminCall(ctx, b.leaderOf(ctx, t, p), "offset", offsetRequest{Topic: t.Name, Partition: p, At: at, Value: value, TopicID: t.ID}, &off)
 	return off, err
 }
 
@@ -290,7 +311,7 @@ func (c *coordinator) reset(ctx context.Context, q *ResetRequest) ([]ResetResult
 	res := []ResetResult{}
 	var cmds []any
 	for _, p := range parts {
-		off, err := c.b.resolveOffset(ctx, proto.TopicPartition{Topic: t.Name, Partition: p}, q.To, q.Value)
+		off, err := c.b.resolveOffset(ctx, t, p, q.To, q.Value)
 		if err != nil {
 			return nil, err
 		}

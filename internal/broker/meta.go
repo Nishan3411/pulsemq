@@ -252,6 +252,20 @@ func (b *Broker) topicOrErr(name string) (*Topic, error) {
 	return nil, errNotReady("this broker has not learned about topic %q yet", name)
 }
 
+// topicByID looks up one particular topic. A topic that was deleted and created
+// again has the same name but another ID, and for a moment the brokers disagree
+// about which one the name means. Brokers therefore tell each other the ID; the
+// name alone would read from, or write to, a topic that no longer exists.
+func (b *Broker) topicByID(name string, id uint64) (*Topic, error) {
+	if id == 0 {
+		return b.topicOrErr(name)
+	}
+	if t := b.meta.topic(name); t != nil && t.ID == id {
+		return t, nil
+	}
+	return nil, errNotReady("the brokers do not agree yet on which topic %q is; retry", name)
+}
+
 func (t *Topic) check(p int32) error {
 	if p < 0 || p >= t.partitions() {
 		return badRequest("topic %q has partitions 0 to %d, not %d", t.Name, t.partitions()-1, p)

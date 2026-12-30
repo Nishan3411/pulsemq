@@ -253,6 +253,9 @@ func (b *Broker) dispatch(ctx context.Context, s *session, req wire.Request) ([]
 			return nil, malformed
 		}
 		ps, err := b.produce(ctx, q, fwd)
+		if !fwd && s.role != rolePeer {
+			b.noteProducer("tcp", s.c.RemoteAddr().String(), q, err)
+		}
 		if err != nil {
 			return nil, err
 		}

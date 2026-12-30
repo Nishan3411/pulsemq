@@ -554,7 +554,7 @@ func (p *groupPart) pump(ctx context.Context) {
 		win, start := p.win, g.cfg.Start
 		g.mu.Unlock()
 		if win == nil { // the group has never committed on this partition
-			at, err := b.resolveOffset(ctx, p.tp, start, 0)
+			at, err := b.resolveOffset(ctx, p.topic, p.tp.Partition, start, 0)
 			if err != nil {
 				pause(err)
 				continue
@@ -582,7 +582,7 @@ func (p *groupPart) pump(ctx context.Context) {
 			}
 			continue
 		}
-		f, err := b.fetch(ctx, &proto.Fetch{Topic: p.tp.Topic, Partition: p.tp.Partition, Offset: next, MaxBytes: pumpBytes, WaitMs: 10000}, false)
+		f, err := b.fetch(ctx, &proto.Fetch{Topic: p.tp.Topic, Partition: p.tp.Partition, Offset: next, MaxBytes: pumpBytes, WaitMs: 10000, TopicID: p.topic.ID}, false)
 		if err != nil {
 			pause(err)
 			continue

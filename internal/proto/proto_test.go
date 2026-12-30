@@ -33,9 +33,9 @@ func TestRoundTrips(t *testing.T) {
 	roundTrip(t, "metadata", md, md.Encode(), DecodeMetadata)
 	ct := &CreateTopic{"t", 3, 1, -1, 5, 6}
 	roundTrip(t, "create", ct, ct.Encode(), DecodeCreateTopic)
-	pr := &Produce{"t", -1, AcksQuorum, 1, 2, []record.Record{rec, {Value: []byte{}}}}
+	pr := &Produce{"t", -1, AcksQuorum, 1, 2, []record.Record{rec, {Value: []byte{}}}, 0}
 	roundTrip(t, "produce", pr, pr.Encode(), DecodeProduce)
-	fe := &Fetch{"t", 1, 2, 3, 4}
+	fe := &Fetch{"t", 1, 2, 3, 4, 0}
 	roundTrip(t, "fetch", fe, fe.Encode(), DecodeFetch)
 	fd := &Fetched{1, 2, 3, []record.Record{at}, []int64{8}}
 	roundTrip(t, "fetched", fd, fd.Encode(), DecodeFetched)
@@ -49,6 +49,27 @@ func TestRoundTrips(t *testing.T) {
 	roundTrip(t, "polled", pd, pd.Encode(), DecodePolled)
 	se := &Settle{"g", "m", []Settlement{{"t", 1, 2, 3, ActionNack, -1, "why"}}}
 	roundTrip(t, "settle", se, se.Encode(), DecodeSettle)
+}
+
+// Brokers end a request with the ID of the topic they mean. Clients leave it out.
+func TestTopicIDIsOptional(t *testing.T) {
+	enc := (&Fetch{Topic: "t", Offset: 5, TopicID: 77}).Encode()
+	if q, err := DecodeFetch(enc); err != nil || q.TopicID != 77 || q.Offset != 5 {
+		t.Fatalf("with an ID: %+v, %v", q, err)
+	}
+	if q, err := DecodeFetch(enc[:len(enc)-8]); err != nil || q.TopicID != 0 || q.Offset != 5 {
+		t.Fatalf("without an ID: %+v, %v", q, err)
+	}
+	if _, err := DecodeFetch(enc[:len(enc)-3]); err == nil {
+		t.Fatal("accepted half an ID")
+	}
+	enc = (&Produce{Topic: "t", Records: []record.Record{{Value: []byte("v")}}, TopicID: 77}).Encode()
+	if q, err := DecodeProduce(enc); err != nil || q.TopicID != 77 || len(q.Records) != 1 {
+		t.Fatalf("with an ID: %+v, %v", q, err)
+	}
+	if q, err := DecodeProduce(enc[:len(enc)-8]); err != nil || q.TopicID != 0 || len(q.Records) != 1 {
+		t.Fatalf("without an ID: %+v, %v", q, err)
+	}
 }
 
 func FuzzDecoders(f *testing.F) {

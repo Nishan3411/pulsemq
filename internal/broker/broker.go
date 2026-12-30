@@ -53,6 +53,7 @@ type Broker struct {
 	leaders leaderCache
 
 	roundRobin atomic.Uint32
+	producers  producerBook
 
 	reconcileCh chan struct{}
 

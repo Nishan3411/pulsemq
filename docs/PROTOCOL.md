@@ -91,6 +91,10 @@ with `pulse-` are reserved.
   identical batch with the *same* sequence: a broker that already stored it returns the original
   offsets instead of storing it again. Partitions remember the last 64 sequences of a producer.
 - To keep order, a producer must not send batch *n+1* of a topic before batch *n* is resolved.
+- **Topic ID.** A `u64` with the ID of the topic (see metadata) may end the request; `fetch` takes it
+  too. Then the request is only carried out on that topic, not on another one that was created
+  later under the same name; until the brokers agree it fails with a code that can be retried. Brokers always
+  send it to each other. Clients may leave it out.
 
 ### 6 fetch
 `string topic | i32 partition | i64 offset | i32 maxBytes | u32 waitMs`

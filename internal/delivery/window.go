@@ -456,3 +456,37 @@ func (w *Window) Position() Position {
 	}
 	return p
 }
+
+// Item is one record of a window, as shown to an operator.
+type Item struct {
+	Offset   int64  `json:"offset"`
+	State    string `json:"state"` // ready, in-flight, retrying, dead or done
+	Failures int    `json:"failures,omitempty"`
+	Member   string `json:"member,omitempty"`
+	Until    int64  `json:"until,omitempty"` // unix ms: the acknowledgement deadline, or the time of the retry
+	Reason   string `json:"reason,omitempty"`
+	Key      []byte `json:"-"`
+	Size     int    `json:"size,omitempty"`
+}
+
+var stateNames = [...]string{ready: "ready", inFlight: "in-flight", delayed: "retrying", dead: "dead", done: "done"}
+
+// Items describes the first limit records of the window. It changes nothing.
+func (w *Window) Items(limit int) []Item {
+	out := make([]Item, 0, min(limit, len(w.entries)))
+	for i := range w.entries[:min(limit, len(w.entries))] {
+		e := &w.entries[i]
+		it := Item{Offset: w.base + int64(i), State: stateNames[e.state], Failures: e.failures, Member: e.member, Reason: e.reason, Key: e.rec.Key}
+		switch e.state {
+		case inFlight:
+			it.Until = e.deadline.UnixMilli()
+		case delayed:
+			it.Until = e.notBefore.UnixMilli()
+		}
+		if e.state != done {
+			it.Size = e.rec.Size()
+		}
+		out = append(out, it)
+	}
+	return out
+}

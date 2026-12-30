@@ -127,8 +127,11 @@ func TestReplicaCatchUpIsByteIdentical(t *testing.T) {
 	c.kill(follower)
 	n := run.count()
 	eventually(t, 30*time.Second, "records the follower misses", func() bool { return run.count() > n+20000 })
+	// The status is up to a second old. Without this wait it could still be the
+	// one from before the kill, and pass for a follower that has caught up.
+	eventually(t, 20*time.Second, "the cluster to notice the loss", func() bool { v := topicView(cl, "t"); return v != nil && v.UnderReplicated == 1 })
 	c.start(follower)
-	start := time.Now()
+	start, missed := time.Now(), run.count()-n
 	eventually(t, 30*time.Second, "catch-up while publishing continues", func() bool { v := topicView(cl, "t"); return v != nil && v.UnderReplicated == 0 })
 	caught := time.Since(start)
 	acked, _ := run.finish()
@@ -158,7 +161,7 @@ func TestReplicaCatchUpIsByteIdentical(t *testing.T) {
 			t.Fatalf("broker %d: log differs (%d and %d bytes)", p.id, len(got), len(want))
 		}
 	}
-	t.Logf("follower caught up on more than 20000 missed records %v after it was started; %d bytes identical on 3 brokers", caught.Round(time.Millisecond), len(want))
+	t.Logf("follower caught up on %d missed records %v after it was started; %d bytes identical on 3 brokers", missed, caught.Round(time.Millisecond), len(want))
 }
 
 // The leader accepts records that never reach a majority, then dies. When it
@@ -218,6 +221,43 @@ func TestDivergedLeaderIsTruncated(t *testing.T) {
 		t.Fatalf("quorum-acknowledged records are missing: %v", values)
 	}
 	t.Logf("%d records were acknowledged by the leader alone; after failover the log is: %s", doomed, s)
+}
+
+// A frozen broker keeps its connections open but never answers. A request that
+// another broker relayed to it must move on to the new leader, not wait for it.
+func TestFrozenLeaderDoesNotHoldUpRelayedRequests(t *testing.T) {
+	c := startCluster(t, 3)
+	cl := c.client()
+	ctx := ctxT(t, time.Minute)
+	ok(t, cl.CreateTopic(ctx, client.TopicConfig{Name: "t", Partitions: 1}))
+	old := c.proc(topicView(cl, "t").Partitions[0].Leader)
+	var others []string
+	for _, p := range c.procs {
+		if p != old {
+			others = append(others, p.addr)
+		}
+	}
+	far, err := client.New(client.Config{Brokers: others, RequestTimeout: 40 * time.Second})
+	ok(t, err)
+	defer far.Close()
+	p := far.NewProducer(client.ProducerConfig{})
+	defer p.Close()
+	_, err = p.SendSync(ctx, "t", client.Record{Value: []byte("before")})
+	ok(t, err)
+	c.freeze(old)
+	began := time.Now()
+	_, err = p.SendSync(ctx, "t", client.Record{Value: []byte("while frozen")})
+	ok(t, err)
+	took := time.Since(began)
+	if took > 10*time.Second {
+		t.Errorf("a relayed record took %v although two brokers were healthy", took)
+	}
+	c.signal(old, syscall.SIGCONT)
+	eventually(t, 30*time.Second, "the old leader to rejoin", func() bool { v := topicView(cl, "t"); return v != nil && v.UnderReplicated == 0 })
+	if got := strings.Join(stored(t, cl, "t")[0], ","); got != "before,while frozen" {
+		t.Fatalf("stored: %s", got)
+	}
+	t.Logf("a record relayed to a frozen leader was acknowledged after %v, with an election timeout of 600 ms", took.Round(time.Millisecond))
 }
 
 // A consumer process is killed while it holds messages.

@@ -153,10 +153,11 @@ type Produce struct {
 	ProducerID uint64 // 0 disables deduplication
 	Sequence   uint64 // increases by one per batch; reused when a batch is retried
 	Records    []record.Record
+	TopicID    uint64 // which topic of that name is meant; 0 is the present one
 }
 
 func (m *Produce) Encode() []byte {
-	n := 40 + len(m.Topic)
+	n := 48 + len(m.Topic)
 	for i := range m.Records {
 		n += m.Records[i].Size()
 	}
@@ -170,7 +171,22 @@ func (m *Produce) Encode() []byte {
 	for i := range m.Records {
 		m.Records[i].Encode(&w)
 	}
+	encodeTopicID(&w, m.TopicID)
 	return w.B
+}
+
+// A topic ID ends a request, so that requests without one stay valid.
+func encodeTopicID(w *wire.Writer, id uint64) {
+	if id != 0 {
+		w.U64(id)
+	}
+}
+
+func decodeTopicID(r *wire.Reader) uint64 {
+	if r.Err() != nil || r.Remaining() == 0 {
+		return 0
+	}
+	return r.U64()
 }
 
 func DecodeProduce(b []byte) (*Produce, error) {
@@ -180,6 +196,7 @@ func DecodeProduce(b []byte) (*Produce, error) {
 	for i := range m.Records {
 		m.Records[i] = record.Decode(r)
 	}
+	m.TopicID = decodeTopicID(r)
 	return m, r.Err()
 }
 
@@ -215,6 +232,7 @@ type Fetch struct {
 	Offset    int64
 	MaxBytes  int32
 	WaitMs    uint32
+	TopicID   uint64 // which topic of that name is meant; 0 is the present one
 }
 
 func (m *Fetch) Encode() []byte {
@@ -224,12 +242,14 @@ func (m *Fetch) Encode() []byte {
 	w.I64(m.Offset)
 	w.I32(m.MaxBytes)
 	w.U32(m.WaitMs)
+	encodeTopicID(&w, m.TopicID)
 	return w.B
 }
 
 func DecodeFetch(b []byte) (*Fetch, error) {
 	r := wire.NewReader(b)
-	m := &Fetch{r.Str(), r.I32(), r.I64(), r.I32(), r.U32()}
+	m := &Fetch{r.Str(), r.I32(), r.I64(), r.I32(), r.U32(), 0}
+	m.TopicID = decodeTopicID(r)
 	return m, r.Err()
 }
 
